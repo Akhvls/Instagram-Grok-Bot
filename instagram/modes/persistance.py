@@ -87,6 +87,8 @@ class Persistance:
                 for mention in read_mentions(page, path, checked_chats, owner):
                     if not self.still_signed_in(verify_account):
                         return False
+                    if queue.memory.before_start(mention):
+                        continue
                     if mention.is_reply:
                         roots = watched.get(mention.target, set())
                         if not roots or not mention.identity or queue.has_seen(mention) or mention.sender == owner:

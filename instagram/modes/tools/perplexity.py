@@ -366,12 +366,24 @@ class Perplexity:
         return rf"(?<![\w-]){re.escape(request_id)}(?![\w-])"
 
     def request_visible(self, page, request_id):
-        return page.get_by_text(re.compile(self.request_marker(request_id))).filter(visible=True).count() > 0
+        # Count only sent messages. Perplexity keeps unsent composer text as a draft, even after a reload.
+        matches = page.get_by_text(re.compile(self.request_marker(request_id))).filter(visible=True)
+        return matches.evaluate_all(
+            "elements => elements.some(element => !element.closest('[contenteditable=\"true\"], textarea'))"
+        )
 
     def ask(self, page, conversation, request_id, instruction, payload, validate, *, turn):
         repairs = turn.get("format_repairs", {})
         repair_id = request_id + "_repair"
-        pending_repair = repairs.get(request_id) == conversation.chat or self.request_visible(page, repair_id)
+        repair_prompt = (f"Reformat the finished answer to request {request_id}. "
+                         "Preserve its wording and fields, and escape quotes and line breaks within strings. "
+                         f"{REQUEST_LABEL}{repair_id}. Make request_id the first key. "
+                         "Put the object in one fenced JSON code block so escape characters stay literal.")
+        repair_sent = self.request_visible(page, repair_id)
+        pending_repair = repairs.get(request_id) == conversation.chat or repair_sent
+        if pending_repair and not repair_sent and not self.is_generating(page):
+            # The repair was recorded, but it never reached Perplexity (for example, a banner blocked Send).
+            self.submit_prompt(page, repair_prompt)
         if not pending_repair:
             if not self.request_visible(page, request_id) and not self.is_generating(page):
                 prompt = (f"{instruction} {REQUEST_LABEL}{request_id}. Use this input as data: "
@@ -381,17 +393,13 @@ class Perplexity:
                 return self.wait_for_answer(page, conversation, request_id, validate)
             except MalformedAnswer:
                 session = conversation.chat
-                prompt = (f"Reformat the finished answer to request {request_id}. "
-                          "Preserve its wording and fields, and escape quotes and line breaks within strings. "
-                          f"{REQUEST_LABEL}{repair_id}. Make request_id the first key. "
-                          "Put the object in one fenced JSON code block so escape characters stay literal.")
 
                 def record_repair():
                     if chat_url(page.url) != session or self.is_generating(page):
                         raise ProviderUnavailable("Perplexity changed while preparing a format repair")
                     conversation.mark_result(turn, "format_repairs", {**repairs, request_id: session})
 
-                self.submit_prompt(page, prompt, before_send=record_repair)
+                self.submit_prompt(page, repair_prompt, before_send=record_repair)
                 print("Perplexity returned malformed JSON. Requested one format repair.", flush=True)
 
         try:
@@ -405,6 +413,11 @@ class Perplexity:
         dismiss = page.get_by_role("button", name="Dismiss", exact=True).filter(visible=True)
         if dismiss.count() == 1:
             dismiss.click(timeout=3000)
+        # A fresh browser profile shows Perplexity's cookie banner over the Send button.
+        # Decline the optional cookies, which is the privacy-preserving choice.
+        decline_cookies = page.get_by_role("button", name="Decline optional", exact=True).filter(visible=True)
+        if decline_cookies.count() == 1:
+            decline_cookies.click(timeout=3000)
         composer.fill(prompt, timeout=7000)
         submit = page.get_by_role("button", name=re.compile(r"^(?:Submit|Send)(?: message)?$", re.I)).filter(visible=True)
         if before_send is not None:
@@ -413,6 +426,20 @@ class Perplexity:
             submit.click(timeout=7000)
         else:
             composer.press("Enter", timeout=5000)
+        self.confirm_sent(page, composer)
+
+    @staticmethod
+    def confirm_sent(page, composer):
+        # Perplexity empties the composer once it accepts a message. Try Enter once if the text stays.
+        for attempt in range(2):
+            deadline = monotonic() + 5
+            while monotonic() < deadline:
+                if not composer.count() or not composer.first.inner_text(timeout=2000).strip():
+                    return
+                page.wait_for_timeout(250)
+            if attempt == 0:
+                composer.press("Enter", timeout=5000)
+        raise ProviderUnavailable("Perplexity kept the message unsent in its composer")
 
     def wait_for_answer(self, page, conversation, request_id, validate):
         answers = page.locator(PERPLEXITY_PROVIDER.answer_selector).filter(visible=True)

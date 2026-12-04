@@ -3,7 +3,6 @@ import json
 import re
 from datetime import datetime, timedelta
 from pathlib import Path
-from tempfile import TemporaryDirectory
 
 from ...profiles import INSTAGRAM_USERNAME
 
@@ -126,13 +125,16 @@ class ProfileMemory:
             if former_username and former_username not in sources:
                 raise ValueError("The confirmed former username has no unclaimed history in this profile")
             owner = {"username": username, "former_usernames": aliases, "legacy_usernames": list(sources)}
-            # Publish the history and its owner together. The old files remain available as a backup.
-            self.root.parent.mkdir(parents=True, exist_ok=True)
-            with TemporaryDirectory(dir=self.root.parent) as temp:
-                staged = Path(temp) / "account"
-                import_legacy(sources.values(), staged)
-                write_json(staged / "account.json", owner)
-                staged.rename(self.root)
+            if not sources:
+                # A brand-new account: only answer mentions from this first run onward.
+                # Accounts with imported history keep catching up on what they missed.
+                owner["watch_from"] = now
+            # Startup group discovery may already have created this folder for chats, so fill it in place.
+            # account.json is written last: until it exists, the next run repeats this import.
+            # The old files remain available as a backup.
+            self.root.mkdir(parents=True, exist_ok=True)
+            import_legacy(sources.values(), self.root)
+            write_json(owner_file, owner)
         elif former_username and former_username.lower() not in owner["legacy_usernames"]:
             raise ValueError("This account already has ID-based history. Its legacy rename needs review")
         if owner["username"] != username:
@@ -142,10 +144,15 @@ class ProfileMemory:
             write_json(owner_file, owner)
         self.former_usernames = {name: datetime.fromisoformat(cutoff)
                                  for name, cutoff in owner["former_usernames"].items()}
+        self.watch_from = datetime.fromisoformat(owner["watch_from"]) if owner.get("watch_from") else None
         self.state = self.root / "state" / "processed_mentions.json"
         self.journal = self.state.with_name("pending.json")
         self.processed = set(read_json(self.state, []))
         self.recover()
+
+    def before_start(self, mention):
+        # True for a mention sent before Babu started watching this account.
+        return self.watch_from is not None and mention.time < self.watch_from
 
     def former_usernames_for(self, mention):
         # Only use an old handle for a notification belonging to this account from before the rename was seen.

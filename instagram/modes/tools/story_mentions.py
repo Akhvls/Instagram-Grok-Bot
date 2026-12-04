@@ -8,7 +8,7 @@ from patchright.sync_api import Error, TimeoutError
 
 from .chat_messages import MESSAGE_GROUPS, THREAD_PATH, THREAD_URL, chat_kind, thread_chat_mentions
 from .mention import Mention, mention_time
-from .history import load_more_rows
+from .history import load_more_rows, scroll_to_newest
 
 
 STORY_MENTION = re.compile(r"\bmentioned you in (?:their|his|her|a) story\b", re.I)
@@ -40,6 +40,8 @@ def thread_mentions(page):
     groups.or_(composer).or_(accept).first.wait_for(state="visible", timeout=6000)
 
     load_more_rows(groups, older_at_top=True)
+    # Loading older history can remove the newest messages from the page. Bring them back before reading.
+    scroll_to_newest(groups)
 
     thread = urlsplit(page.url).path.rstrip("/")
     occurrences = Counter()

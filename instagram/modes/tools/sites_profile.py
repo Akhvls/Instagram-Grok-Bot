@@ -1,3 +1,4 @@
+import os
 import re
 import subprocess
 import sys
@@ -28,7 +29,11 @@ GOOGLE_PROFILE_SCOPES = {
 
 
 def browser_args(profile_dir):
-    return [f"--user-data-dir={profile_dir}", "--no-first-run", "--no-default-browser-check", HIDE_CRASH_RESTORE_BUBBLE]
+    args = [f"--user-data-dir={profile_dir}", "--no-first-run", "--no-default-browser-check", HIDE_CRASH_RESTORE_BUBBLE]
+    if sys.platform == "linux" and os.geteuid() == 0:
+        # Chromium refuses to start as root (as in Babu's Docker container) unless its sandbox is off.
+        args.append("--no-sandbox")
+    return args
 
 
 def open_sites_browser(chromium, executable, profile_dir):
@@ -122,20 +127,48 @@ def close_setup_browser(browser):
 
 
 def signed_in_email(page):
+    """Return (email, reason). Email is None when not verified, and reason says why."""
     account = page.get_by_role("button", name=ACCOUNT_NAME).filter(visible=True)
     public_page = page.get_by_role("link", name="Go to your Google Account", exact=True).filter(visible=True)
     sign_in_form = page.get_by_role("heading", name="Sign in", exact=True).filter(visible=True)
     try:
-        account.or_(public_page).or_(sign_in_form).first.wait_for(state="visible", timeout=5000)
+        # A freshly started browser, such as in Docker, can take longer than usual to show the page.
+        account.or_(public_page).or_(sign_in_form).first.wait_for(state="visible", timeout=15000)
     except TimeoutError:
-        return None
+        return None, "the account page didn’t show your account in time"
 
     location = urlsplit(page.url)
-    if location.scheme != "https" or location.hostname != "myaccount.google.com" or account.count() != 1:
-        return None
+    if location.scheme != "https" or location.hostname != "myaccount.google.com":
+        return None, "Google sent the browser to its sign-in page"
+    if sign_in_form.count():
+        return None, "Google showed its sign-in form"
+    if public_page.count() and not account.count():
+        return None, "Google showed its signed-out page"
+    if account.count() != 1:
+        return None, f"Babu expected one account button and found {account.count()}"
     label = account.get_attribute("aria-label", timeout=1500) or ""
     match = ACCOUNT_NAME.fullmatch(" ".join(label.split()))
-    return match[1].casefold() if match else None
+    if not match:
+        return None, "Babu couldn’t read the email on the account button"
+    return match[1].casefold(), ""
+
+
+def check_google_website(page):
+    """Check the Google account page up to twice, reloading between tries. Return (email, reason)."""
+    reason = ""
+    for attempt in range(2):
+        try:
+            response = page.goto(GOOGLE_ACCOUNT, wait_until="domcontentloaded", timeout=20000)
+        except Error as error:
+            reason = f"the account page didn’t load ({str(error).splitlines()[0]})"
+            continue
+        if not (response and response.ok):
+            reason = f"the account page returned status {response.status if response else 'none'}"
+            continue
+        email, reason = signed_in_email(page)
+        if email:
+            return email, ""
+    return None, reason
 
 
 def verify_chromium_account(page):
@@ -161,27 +194,23 @@ def verify_google_session(chromium, executable, profile_dir):
     except Error as error:
         detail = str(error).splitlines()[0]
         raise OSError(f"Quit any other Babu browser using sites-profile and try again. {detail}") from error
-    email, chromium_email = None, None
+    chromium_email = None
     try:
         page = browser.pages[0] if browser.pages else browser.new_page()
-        try:
-            response = page.goto(GOOGLE_ACCOUNT, wait_until="domcontentloaded", timeout=12000)
-            if response and response.ok:
-                email = signed_in_email(page)
-        except Error:
-            pass
+        email, reason = check_google_website(page)
         try:
             chromium_email = verify_chromium_account(page)
         except Error:
             pass
     finally:
         close_context(browser)
-    return email, chromium_email
+    return email, chromium_email, reason
 
 
-def sign_in_issue(email, chromium_email, expected):
+def sign_in_issue(email, chromium_email, expected, reason=""):
     if not email:
-        return "Babu couldn’t verify your sign-in on the Google website."
+        detail = f": {reason}" if reason else ""
+        return f"Babu couldn’t verify your sign-in on the Google website{detail}."
     if not chromium_email:
         return "Google website sign-in is verified. Connect that account using the Chromium profile menu."
     if email != chromium_email:
@@ -209,15 +238,15 @@ def ensure_sites_sign_in(profile_dir=SITES_PROFILE):
         email = None
         issue = ""
         if expected and (browser_dir / "Local State").is_file():
-            email, chromium_email = verify_google_session(chromium, executable, browser_dir)
-            issue = sign_in_issue(email, chromium_email, expected)
+            email, chromium_email, reason = verify_google_session(chromium, executable, browser_dir)
+            issue = sign_in_issue(email, chromium_email, expected, reason)
         while not email or issue:
             if issue:
                 print(issue, flush=True)
             if not sign_in_manually(executable, browser_dir):
                 return False
-            email, chromium_email = verify_google_session(chromium, executable, browser_dir)
-            issue = sign_in_issue(email, chromium_email, expected)
+            email, chromium_email, reason = verify_google_session(chromium, executable, browser_dir)
+            issue = sign_in_issue(email, chromium_email, expected, reason)
 
     if not expected:
         pending = account_file.with_suffix(".tmp")

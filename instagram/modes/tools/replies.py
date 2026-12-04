@@ -9,7 +9,7 @@ from patchright.sync_api import TimeoutError
 from .mention import post_target, threaded_reply_target
 from .chat_messages import CHAT_KINDS, MESSAGE_GROUPS, THREAD_PATH, chat_kind, message_rows, read_messages
 from .story_mentions import STORY_MENTION
-from .history import load_more_rows
+from .history import load_more_rows, scroll_to_newest
 
 
 COMMENT_LINK = 'a[href*="/c/"]:has(time), a[href*="comment_id="]:has(time)'
@@ -489,6 +489,8 @@ def open_reply_target(page, mention, owner, former_usernames=()):
         if kind != mention.kind or (kind == "direct" and title != mention.sender):
             raise ReplyBlocked("The Instagram conversation type or participant changed")
         load_more_rows(rows, older_at_top=True)
+        # Loading older history can remove the newest messages from the page. Bring them back before reading.
+        scroll_to_newest(rows)
         matches = [row for row in read_messages(scope, owner) if row.item == mention.item]
         if len(matches) != 1 or matches[0].sender != mention.sender:
             raise ReplyBlocked("The original Instagram chat message could not be verified")

@@ -1,0 +1,21 @@
+# Sign-ins and chat memory (private)
+bot-profile/
+browser-profile/
+instagram/modes/tools/sites-profile/
+.env
+.env.*
+
+# Mac-only Python environment and caches
+vm/
+.venv/
+venv/
+**/__pycache__/
+**/*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Not needed to run Babu
+.git/
+.DS_Store
+output/
