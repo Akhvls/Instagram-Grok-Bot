@@ -1,0 +1,22 @@
+/browser-profile/
+/.browser-profile-migration/
+/bot-profile/
+/.bot-profile-migration/
+/instagram/modes/tools/sites-profile/
+
+# Local Python environments and caches
+/vm/
+/.venv/
+/venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Local settings and generated files
+/.env
+/.env.*
+!/.env.example
+.DS_Store
+/output/
