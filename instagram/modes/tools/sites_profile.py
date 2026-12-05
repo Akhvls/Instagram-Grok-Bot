@@ -55,6 +55,9 @@ def browser_args(profile_dir):
     if proxy:
         args.append("--disable-quic")
         args.append(f"--proxy-server={proxy['server']}")
+        spki = os.environ.get("BABU_EGRESS_CA_SPKI")
+        if spki:
+            args.append(f"--ignore-certificate-errors-spki-list={spki}")
     if sys.platform == "linux" and os.geteuid() == 0:
         # Chromium refuses to start as root (as in Babu's Docker container) unless its sandbox is off.
         args.append("--no-sandbox")
@@ -63,9 +66,6 @@ def browser_args(profile_dir):
 
 def open_sites_browser(chromium, executable, profile_dir):
     kwargs = {}
-    proxy = proxy_settings()
-    if proxy:
-        kwargs["ignore_https_errors"] = True
     return chromium.launch_persistent_context(
         profile_dir, executable_path=executable, headless=False, no_viewport=True,
         ignore_default_args=True, args=[*browser_args(profile_dir), "--remote-debugging-pipe", "about:blank"],
