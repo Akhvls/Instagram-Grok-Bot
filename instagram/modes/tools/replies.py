@@ -337,12 +337,11 @@ class ReplyTarget:
                 if message.item == self.mention.item:
                     return {row.item for row in messages[index + 1:]
                             if row.sender == self.owner and row.text == draft and not row.attachment}
-            if self.fallback:
-                # The original scrolled out of the loaded history; any new
-                # outgoing copy of the draft still confirms the send.
-                return {row.item for row in messages
-                        if row.sender == self.owner and row.text == draft and not row.attachment}
-            raise ReplyBlocked("The original chat message is missing")
+            # The original scrolled out of the loaded history (it can also
+            # vanish mid-send in a busy chat); any new outgoing copy of the
+            # draft still confirms the send.
+            return {row.item for row in messages
+                    if row.sender == self.owner and row.text == draft and not row.attachment}
         if self.mention.kind != "comment":
             return set()
         if self.comment_link is None:
