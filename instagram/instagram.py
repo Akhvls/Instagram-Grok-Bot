@@ -125,6 +125,7 @@ def run_instagram(profile_dir):
             proxy = proxy_settings()
             if proxy:
                 kwargs["proxy"] = proxy
+                kwargs["ignore_https_errors"] = True
             context = playwright.chromium.launch_persistent_context(
                 user_data_dir=profile_dir,
                 headless=False,
