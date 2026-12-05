@@ -182,6 +182,7 @@ def read_messages(scope, owner, *, now=None, preview=None, preview_text="", prev
         if not preview_text or (tail and tail in " ".join(preview_text.split())):
             preview_start, preview_end = inbox_time(*preview, now)
     observed_after = None
+    previous_index = None
     for row in records:
         identity = (row["sender"], row["text"], row["attachment"])
         occurrences[identity] += 1
@@ -194,6 +195,7 @@ def read_messages(scope, owner, *, now=None, preview=None, preview_text="", prev
             earliest = observed_after
         if previous and item == previous[0]:
             observed_after = previous[1]
+            previous_index = len(ids) - 1
         lower.append(earliest)
         upper.append(precise)
 
@@ -207,6 +209,19 @@ def read_messages(scope, owner, *, now=None, preview=None, preview_text="", prev
         if upper[index]:
             latest = upper[index]
         upper[index] = latest
+    if previous_index is not None:
+        # Rows after the last observation arrived between then and now, even
+        # when no divider or preview bound dates them (an unread group chat
+        # previews as "N new messages", which carries no message text).
+        for index in range(previous_index + 1, len(records)):
+            upper[index] = upper[index] or now
+    elif previous:
+        # The observed message scrolled out of the loaded history; rows after
+        # the owner's last reply are still newer than that observation.
+        last_owner = max((index for index, row in enumerate(records) if row["sender"] == owner), default=-1)
+        for index in range(last_owner + 1, len(records)):
+            lower[index] = lower[index] or previous[1]
+            upper[index] = upper[index] or now
     if records and preview_start and (not lower[-1] or preview_start > lower[-1]):
         lower[-1] = preview_start
     return [
@@ -258,7 +273,7 @@ def thread_chat_mentions(page, owner, date, age, observations, group_titles, *, 
         row = rows[index]
         if (row.sender == owner or not INSTAGRAM_USERNAME.fullmatch(row.sender)
                 or not row.text or row.attachment or (kind == "group" and not row.tagged)
-                or not row.earliest or not row.latest or row.latest <= now - DAY):
+                or not row.latest or row.latest <= now - DAY):
             continue
         context = preceding_context(rows, index, owner)
         yield Mention((kind, target, row.item), row.sender, row.text, row.latest, kind, target, row.item,

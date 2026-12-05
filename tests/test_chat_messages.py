@@ -2,7 +2,7 @@
 import unittest
 from datetime import timedelta
 
-from instagram.modes.tools.chat_messages import ChatMessage, inbox_time, parse_time, preceding_context
+from instagram.modes.tools.chat_messages import ChatMessage, inbox_time, parse_time, preceding_context, read_messages
 from tests.helpers import NOW  # Friday, Dec 4, 2026, 12:00 UTC
 
 
@@ -68,6 +68,47 @@ class Context(unittest.TestCase):
     def test_undated_trigger_has_no_context(self):
         rows = [message("a", "bob", "hi", 2), ChatMessage("b", "amy", "@babu", True, False, None, None)]
         self.assertEqual(preceding_context(rows, 1, "babu"), ())
+
+
+class FakeRows:
+    def __init__(self, records):
+        self.records = records
+
+    def locator(self, _selector):
+        return self
+
+    def filter(self, **_kwargs):
+        return self
+
+    def evaluate_all(self, _script, _owner):
+        return self.records
+
+
+def record(item, sender, text, mentions=False):
+    return {"id": item, "sender": sender, "text": text, "mentions": mentions,
+            "attachment": False, "directTime": "", "divider": "", "quote": ""}
+
+
+class ReadMessages(unittest.TestCase):
+    def test_rows_after_previous_observation_are_dated_by_the_observation(self):
+        # An unread group chat previews as "N new messages", so no preview or
+        # divider bound dates the new rows; the previous observation does.
+        scope = FakeRows([record("a", "babu", "earlier reply"),
+                          record("b", "amy", "@babu /info", mentions=True)])
+        previous = ("a", NOW - timedelta(minutes=5))
+        rows = read_messages(scope, "babu", now=NOW, preview=("", "1m"),
+                             preview_text="Group 1 new message", previous=previous)
+        self.assertEqual(rows[1].earliest, previous[1])
+        self.assertEqual(rows[1].latest, NOW)
+
+    def test_rows_after_last_owner_reply_are_dated_when_observation_scrolled_out(self):
+        scope = FakeRows([record("x", "babu", "earlier reply"),
+                          record("y", "amy", "@babu /info", mentions=True)])
+        previous = ("gone", NOW - timedelta(minutes=5))
+        rows = read_messages(scope, "babu", now=NOW, preview=("", "1m"),
+                             preview_text="Group 1 new message", previous=previous)
+        self.assertEqual(rows[1].earliest, previous[1])
+        self.assertEqual(rows[1].latest, NOW)
 
 
 if __name__ == "__main__":

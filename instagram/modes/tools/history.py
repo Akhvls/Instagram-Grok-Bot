@@ -31,12 +31,17 @@ def load_more_rows(rows, *, older_at_top=False):
 
 def scroll_to_newest(rows):
     """Return a chat to its newest message. Instagram removes the newest rows while older history is shown."""
-    count = rows.count()
-    if not count:
+    if not rows.count():
         return
-    try:
-        rows.last.evaluate(SCROLL_TO_NEWEST)
-        rows.nth(count).wait_for(state="attached", timeout=1500)
-    except Error:
-        # Nothing new appeared (the newest row was already shown), or the list was redrawn.
-        pass
+    # One jump is not always enough: the virtual list grows as newer rows
+    # render, so keep jumping until the last row stops changing.
+    for _ in range(12):
+        try:
+            before = rows.last.inner_text(timeout=1500)
+            rows.last.evaluate(SCROLL_TO_NEWEST)
+            rows.page.wait_for_timeout(400)
+            if rows.last.inner_text(timeout=1500) == before:
+                return
+        except Error:
+            # The list was redrawn mid-scroll; find the edge again.
+            continue
