@@ -5,7 +5,7 @@ from patchright.sync_api import Error, TimeoutError, sync_playwright
 from .attributes import choose_attributes
 from .modes import choose_mode
 from .modes.tools.chat_memory import edit_group_memory, remember_group
-from .modes.tools.sites_profile import HIDE_CRASH_RESTORE_BUBBLE, close_context
+from .modes.tools.sites_profile import HIDE_CRASH_RESTORE_BUBBLE, browser_args, close_context, proxy_settings
 from .modes.tools.story_mentions import accept_group_requests, read_inbox_groups
 from .profiles import INSTAGRAM_USERNAME, instagram_account_id, read_instagram_username, save_instagram_username
 
@@ -121,11 +121,16 @@ def discover_groups_at_startup(page, account_root, account_id):
 def run_instagram(profile_dir):
     with sync_playwright() as playwright:
         try:
+            kwargs = {}
+            proxy = proxy_settings()
+            if proxy:
+                kwargs["proxy"] = proxy
             context = playwright.chromium.launch_persistent_context(
                 user_data_dir=profile_dir,
                 headless=False,
                 service_workers="block",
-                args=[HIDE_CRASH_RESTORE_BUBBLE],
+                args=browser_args(profile_dir),
+                **kwargs,
             )
         except Error as error:
             print(f"Could not open profile '{profile_dir.name}'. {str(error).splitlines()[0]}")

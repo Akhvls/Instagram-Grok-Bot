@@ -4,7 +4,7 @@ import subprocess
 import sys
 from pathlib import Path
 from time import monotonic
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from patchright.sync_api import Error, TimeoutError, sync_playwright
 
@@ -28,6 +28,27 @@ GOOGLE_PROFILE_SCOPES = {
 }
 
 
+def proxy_settings():
+    raw = next((os.environ[name] for name in ("HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "HTTP_PROXY", "http_proxy") if os.environ.get(name)), "")
+    if not raw:
+        return None
+    parsed = urlsplit(raw)
+    if not parsed.hostname:
+        return None
+    server = f"{parsed.scheme or 'http'}://{parsed.hostname}"
+    if parsed.port:
+        server = f"{server}:{parsed.port}"
+    settings = {"server": server}
+    if parsed.username:
+        settings["username"] = unquote(parsed.username)
+    if parsed.password:
+        settings["password"] = unquote(parsed.password)
+    bypass = os.environ.get("NO_PROXY") or os.environ.get("no_proxy")
+    if bypass:
+        settings["bypass"] = bypass
+    return settings
+
+
 def browser_args(profile_dir):
     args = [f"--user-data-dir={profile_dir}", "--no-first-run", "--no-default-browser-check", HIDE_CRASH_RESTORE_BUBBLE]
     if sys.platform == "linux" and os.geteuid() == 0:
@@ -37,9 +58,14 @@ def browser_args(profile_dir):
 
 
 def open_sites_browser(chromium, executable, profile_dir):
+    kwargs = {}
+    proxy = proxy_settings()
+    if proxy:
+        kwargs["proxy"] = proxy
     return chromium.launch_persistent_context(
         profile_dir, executable_path=executable, headless=False, no_viewport=True,
         ignore_default_args=True, args=[*browser_args(profile_dir), "--remote-debugging-pipe", "about:blank"],
+        **kwargs,
     )
 
 
@@ -97,17 +123,16 @@ def confirm_google_profile_consent(page, profile_dir, email, provider, client_id
     return False
 
 
-def sign_in_manually(executable, profile_dir):
+def sign_in_manually(chromium, executable, profile_dir):
     print("Sign in to Google in Babu’s browser and connect the same account to Chromium.", flush=True)
-    browser = subprocess.Popen(
-        [executable, *browser_args(profile_dir), GOOGLE_SIGN_IN],
-        stdin=subprocess.DEVNULL, start_new_session=True,
-    )
+    context = open_sites_browser(chromium, executable, profile_dir)
     try:
+        page = context.pages[0] if context.pages else context.new_page()
+        page.goto(GOOGLE_SIGN_IN, wait_until="domcontentloaded", timeout=30000)
         answer = input("Press Enter when you’re done, or type q to quit: ").strip().lower()
         return answer != "q"
     finally:
-        close_setup_browser(browser)
+        close_context(context)
 
 
 def close_setup_browser(browser):
@@ -243,7 +268,7 @@ def ensure_sites_sign_in(profile_dir=SITES_PROFILE):
         while not email or issue:
             if issue:
                 print(issue, flush=True)
-            if not sign_in_manually(executable, browser_dir):
+            if not sign_in_manually(chromium, executable, browser_dir):
                 return False
             email, chromium_email, reason = verify_google_session(chromium, executable, browser_dir)
             issue = sign_in_issue(email, chromium_email, expected, reason)
