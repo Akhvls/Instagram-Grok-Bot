@@ -127,16 +127,17 @@ def confirm_google_profile_consent(page, profile_dir, email, provider, client_id
     return False
 
 
-def sign_in_manually(chromium, executable, profile_dir):
+def sign_in_manually(executable, profile_dir):
     print("Sign in to Google in Babu’s browser and connect the same account to Chromium.", flush=True)
-    context = open_sites_browser(chromium, executable, profile_dir)
+    browser = subprocess.Popen(
+        [executable, *browser_args(profile_dir), GOOGLE_SIGN_IN],
+        stdin=subprocess.DEVNULL, start_new_session=True,
+    )
     try:
-        page = context.pages[0] if context.pages else context.new_page()
-        page.goto(GOOGLE_SIGN_IN, wait_until="domcontentloaded", timeout=30000)
         answer = input("Press Enter when you’re done, or type q to quit: ").strip().lower()
         return answer != "q"
     finally:
-        close_context(context)
+        close_setup_browser(browser)
 
 
 def close_setup_browser(browser):
@@ -272,7 +273,7 @@ def ensure_sites_sign_in(profile_dir=SITES_PROFILE):
         while not email or issue:
             if issue:
                 print(issue, flush=True)
-            if not sign_in_manually(chromium, executable, browser_dir):
+            if not sign_in_manually(executable, browser_dir):
                 return False
             email, chromium_email, reason = verify_google_session(chromium, executable, browser_dir)
             issue = sign_in_issue(email, chromium_email, expected, reason)
