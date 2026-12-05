@@ -126,7 +126,7 @@ def run_instagram(profile_dir):
                 user_data_dir=profile_dir,
                 headless=False,
                 service_workers="block",
-                args=browser_args(profile_dir),
+                args=browser_args(profile_dir, include_user_data_dir=False),
                 **kwargs,
             )
         except Error as error:

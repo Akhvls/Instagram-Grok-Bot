@@ -49,8 +49,10 @@ def proxy_settings():
     return settings
 
 
-def browser_args(profile_dir):
-    args = [f"--user-data-dir={profile_dir}", "--no-first-run", "--no-default-browser-check", HIDE_CRASH_RESTORE_BUBBLE]
+def browser_args(profile_dir, include_user_data_dir=True):
+    args = ["--no-first-run", "--no-default-browser-check", HIDE_CRASH_RESTORE_BUBBLE]
+    if include_user_data_dir:
+        args.insert(0, f"--user-data-dir={profile_dir}")
     proxy = proxy_settings()
     if proxy:
         args.append("--disable-quic")
@@ -68,7 +70,7 @@ def open_sites_browser(chromium, executable, profile_dir):
     kwargs = {}
     return chromium.launch_persistent_context(
         profile_dir, executable_path=executable, headless=False, no_viewport=True,
-        ignore_default_args=True, args=[*browser_args(profile_dir), "--remote-debugging-pipe", "about:blank"],
+        ignore_default_args=True, args=[*browser_args(profile_dir, include_user_data_dir=False), "--remote-debugging-pipe", "about:blank"],
         **kwargs,
     )
 
