@@ -116,7 +116,7 @@ def parse_time(value, now):
         if value.isascii() and value.isdigit():
             epoch = int(value)
             return datetime.fromtimestamp(epoch / 1000 if len(value) == 13 else epoch, now.tzinfo)
-        if "T" in value or re.match(r"^\d{4}-\d\d-\d\d ", value):
+        if re.match(r"^\d{4}-\d\d-\d\d[T ]", value):
             moment = datetime.fromisoformat(value)
             return moment.astimezone(now.tzinfo)
     except (OSError, OverflowError, ValueError):

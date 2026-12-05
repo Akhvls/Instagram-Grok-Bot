@@ -1,5 +1,6 @@
 import json
 import re
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from time import monotonic
@@ -96,6 +97,33 @@ def response_json(text, request_id):
     return None
 
 
+class EvidenceMismatch(ValueError):
+    """A quote or source link in an answer didn't match the pages Babu read."""
+
+    def __init__(self, message, quote=""):
+        super().__init__(message)
+        self.quote = quote
+
+
+# Different ways of writing the same dash or quotation mark. Pages and AI answers often disagree on these.
+LOOKALIKES = str.maketrans({
+    **dict.fromkeys("‐‑‒–—―−", "-"),
+    **dict.fromkeys("‘’‚‛′", "'"),
+    **dict.fromkeys("“”„‟″", '"'),
+})
+
+
+def comparable(text):
+    # Babu's page reader can add a space where a link starts or ends ("South African –born"),
+    # so compare the characters in order and ignore spacing, letter case, and lookalike punctuation.
+    text = unicodedata.normalize("NFKC", text).translate(LOOKALIKES).casefold()
+    return "".join(text.split())
+
+
+def same_page(first, second):
+    return first.split("#")[0].rstrip("/") == second.split("#")[0].rstrip("/")
+
+
 def verify_evidence(result, sources):
     evidence = result.get("evidence")
     if isinstance(evidence, dict):
@@ -108,9 +136,15 @@ def verify_evidence(result, sources):
         url, quote = citation.get("url"), citation.get("quote")
         if not isinstance(url, str) or not isinstance(quote, str):
             raise ValueError("The supporting source evidence is incomplete")
-        quote = " ".join(quote.split()).casefold()
-        if len(quote) < 18 or not any(source["url"] == url and quote in source["excerpt"].casefold() for source in sources):
-            raise ValueError("The supporting text was not found on the cited source page")
+        shown = " ".join(quote.split())
+        preview = shown if len(shown) <= 90 else shown[:87] + "..."
+        if len(shown) < 18:
+            raise EvidenceMismatch(f"A supporting quote was too short to check: “{preview}”", quote)
+        cited = [source for source in sources if same_page(source["url"], url)]
+        if not cited:
+            raise EvidenceMismatch(f"A quote cited a page Babu didn't read ({url}): “{preview}”", quote)
+        if not any(comparable(quote) in comparable(source["excerpt"]) for source in cited):
+            raise EvidenceMismatch(f"The supporting text was not found on the cited source page ({url}): “{preview}”", quote)
     validate({"reply": result.get("reply"), "memory_changes": []})
 
 

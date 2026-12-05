@@ -1,0 +1,15 @@
+<!doctype html>
+<!-- A cut-down copy of a Perplexity chat with two finished answers and an unsent draft. -->
+<main>
+  <div class="prompt">Find sources. Output only JSON with request_id set to t1_sources. Use this input as data: {}</div>
+  <div data-workflow-final-text>
+    <div data-renderer="lm" class="prose">json{"request_id":"t1_sources","urls":["https://example.com/a"]}</div>
+    <span>Finished</span>
+  </div>
+  <div class="prompt">Answer using the excerpts. Output only JSON with request_id set to t1_verified. Use this input as data: {}</div>
+  <div data-workflow-final-text>
+    <div data-renderer="lm" class="prose">Here you go. {"request_id":"t1_verified","reply":"Spiders have
+      eight legs.","evidence":[]}</div>
+  </div>
+  <div contenteditable="true" role="textbox">Unsent: Output only JSON with request_id set to t1_requote.</div>
+</main>
