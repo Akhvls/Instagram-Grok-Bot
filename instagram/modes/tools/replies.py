@@ -225,6 +225,7 @@ class ReplyTarget:
     text: str
     comment_link: object = None
     reply_permalink: str = ""
+    fallback: bool = False
 
     def outgoing(self):
         if self.mention.kind == "story":
@@ -336,6 +337,11 @@ class ReplyTarget:
                 if message.item == self.mention.item:
                     return {row.item for row in messages[index + 1:]
                             if row.sender == self.owner and row.text == draft and not row.attachment}
+            if self.fallback:
+                # The original scrolled out of the loaded history; any new
+                # outgoing copy of the draft still confirms the send.
+                return {row.item for row in messages
+                        if row.sender == self.owner and row.text == draft and not row.attachment}
             raise ReplyBlocked("The original chat message is missing")
         if self.mention.kind != "comment":
             return set()
@@ -474,7 +480,7 @@ def navigate(page, path):
         raise ReplyBlocked("Instagram did not open the original reply target")
 
 
-def open_reply_target(page, mention, owner, former_usernames=()):
+def open_reply_target(page, mention, owner, former_usernames=(), fallback_text=""):
     if mention.kind in CHAT_KINDS:
         if not THREAD_PATH.fullmatch(mention.target):
             raise ReplyBlocked("The original Instagram conversation is missing")
@@ -492,6 +498,11 @@ def open_reply_target(page, mention, owner, former_usernames=()):
         # Loading older history can remove the newest messages from the page. Bring them back before reading.
         scroll_to_newest(rows)
         matches = [row for row in read_messages(scope, owner) if row.item == mention.item]
+        if not matches and fallback_text:
+            # Busy chats scroll the original out of the loaded history. The
+            # thread itself verified above, and the mention text was captured
+            # when queued, so answer in the same chat instead of parking it.
+            return ReplyTarget(page, mention, owner, scope, None, fallback_text, fallback=True)
         if len(matches) != 1 or matches[0].sender != mention.sender:
             raise ReplyBlocked("The original Instagram chat message could not be verified")
         message = matches[0]

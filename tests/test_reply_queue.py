@@ -48,6 +48,14 @@ class Queue(TempFolder):
         self.assertEqual(job["reason"], "Perplexity is busy")
         self.assertGreater(job["retry_at"], time())
 
+    def test_newest_chat_mention_supersedes_older_ones(self):
+        queue = ReplyQueue(self.memory)
+        queue.discover(chat("old", 9))
+        queue.discover(chat("new", 1))
+        superseded = queue.supersede_older_chat_jobs()
+        self.assertEqual([mention.item for mention in superseded], ["old"])
+        self.assertEqual([mention.item for _, _, mention in queue.pending()], ["new"])
+
     def test_review_drops_saved_chat_answer(self):
         queue = ReplyQueue(self.memory)
         queue.discover(chat("m1"))

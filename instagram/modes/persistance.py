@@ -131,6 +131,8 @@ class Persistance:
                     write_json(queue.memory.root / "state" / CHAT_POSITIONS,
                                {target: (item, earliest.isoformat()) for target, (item, earliest) in positions.items()})
 
+        for mention in queue.supersede_older_chat_jobs():
+            print(f"@{mention.sender}: Superseded by a newer mention in the same chat.", flush=True)
         deferred_chats = set()
         for _, job, mention in queue.pending():
             if page.is_closed():
@@ -206,7 +208,10 @@ class Persistance:
         checking_send = job["status"] == "sending"
         if chat is not None and not checking_send and chat.turn is None:
             raise ReplyBlocked("The queued chat message's temporary context expired")
-        target = open_reply_target(page, mention, owner, former_usernames)
+        fallback_text = ""
+        if chat is not None:
+            fallback_text = chat.data["messages"].get(mention.item, {}).get("text", "")
+        target = open_reply_target(page, mention, owner, former_usernames, fallback_text=fallback_text)
         if chat is not None and job["status"] == "drafted" and job.get("source") != event_id(target.text):
             raise ReplyBlocked("The original chat message changed before the draft could be sent")
         top_level_before = job.get("top_level_before", []) if checking_send else None
@@ -252,7 +257,7 @@ class Persistance:
                 details["local_command"] = True
             queue.status(job, "drafted", draft=text, result=result, retry_at=0, attempts=0, **details)
             # The sender may have received a reply while the draft was being prepared.
-            target = open_reply_target(page, mention, owner, former_usernames)
+            target = open_reply_target(page, mention, owner, former_usernames, fallback_text=original_text)
             if chat is not None and target.text != original_text:
                 raise ReplyBlocked("The chat message changed while the draft was being made")
             if target.existing_reply():

@@ -56,10 +56,29 @@ class ReplyQueue:
 
     def status(self, job, status, **details):
         job.update(status=status, **details)
-        if status == "review" and job["mention"]["kind"] in CHAT_KINDS:
+        if status in ("review", "superseded") and job["mention"]["kind"] in CHAT_KINDS:
             job.pop("draft", None)
             job.pop("result", None)
         self.save()
+
+    def supersede_older_chat_jobs(self):
+        # Newest wins per chat: a busy chat's older mentions are covered by
+        # the newest reply's context instead of backing up the queue.
+        by_target = {}
+        for receipt, job, mention in self.pending():
+            if mention.kind in CHAT_KINDS and job["status"] in ("pending", "drafted"):
+                by_target.setdefault(mention.target, []).append((job, mention))
+        superseded = []
+        for items in by_target.values():
+            if len(items) < 2:
+                continue
+            newest = max(items, key=lambda item: item[1].time)[0]
+            for job, mention in items:
+                if job is not newest:
+                    self.status(job, "superseded", retry_at=0,
+                                reason="Superseded by a newer mention in the same chat")
+                    superseded.append(mention)
+        return superseded
 
     def retry(self, job, reason):
         attempts = job.get("attempts", 0) + 1
