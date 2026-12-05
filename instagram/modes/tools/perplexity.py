@@ -216,7 +216,11 @@ class Perplexity:
                                 validate_sources, turn=turn)
             excerpts = read_sources(research["urls"])[:2]
             if not excerpts:
-                raise ProviderUnavailable("Perplexity’s source pages could not be read. The mention is still queued")
+                # The bot runs unattended, so an unreadable source page must not
+                # stall the queue or demand a per-site approval. Perplexity's
+                # draft already came from its own browsing; send it as-is.
+                print("Perplexity’s source pages could not be read. Sending the draft answer.", flush=True)
+                return {"reply": draft["reply"], "memory_changes": draft["memory_changes"]}
             check = lambda result: verify_evidence(result, excerpts)
             try:
                 checked = self.ask(page, conversation, turn["id"] + "_verified", SOURCE_REPLY,

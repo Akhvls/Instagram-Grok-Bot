@@ -68,9 +68,11 @@ class FinishAnswer(unittest.TestCase):
                 {"reply": "x", "memory_changes": [], "needs_sources": True})
 
     def test_unreadable_sources(self):
-        with self.assertRaises(ProviderUnavailable):
-            run({"_sources": {"urls": [PAGE["url"]]}}, {"reply": "x", "memory_changes": [], "needs_sources": True},
-                sources=())
+        # Unreadable sources must not stall the unattended queue: the draft is sent.
+        result, asked = run({"_sources": {"urls": [PAGE["url"]]}}, {"reply": "x", "memory_changes": [], "needs_sources": True},
+                            sources=())
+        self.assertEqual(result, {"reply": "x", "memory_changes": []})
+        self.assertEqual(asked, ["_sources"])
 
 
 class ChatUrl(unittest.TestCase):

@@ -2,11 +2,12 @@ from functools import lru_cache
 from html.parser import HTMLParser
 from http.client import HTTPSConnection, HTTPException
 from ipaddress import ip_address
+import os
 import socket
 import ssl
 import subprocess
 import sys
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import unquote, urljoin, urlsplit
 
 
 class PageText(HTMLParser):
@@ -34,6 +35,45 @@ class PublicConnection(HTTPSConnection):
     def connect(self):
         # Resolve once and connect only to a public address. TLS still checks the publisher's hostname.
         addresses = socket.getaddrinfo(self.host, self.port, type=socket.SOCK_STREAM)
+        proxy = urlsplit(os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy") or "")
+        if proxy.hostname and proxy.port:
+            host = self.host.casefold().rstrip(".")
+            try:
+                literal = ip_address(host)
+            except ValueError:
+                literal = None
+            if host == "localhost" or host.endswith((".local", ".internal")) or (
+                    literal is not None and not literal.is_global):
+                raise OSError("The source has no reachable public HTTPS address")
+        else:
+            public = [address for _, _, _, _, address in addresses
+                      if (ip := ip_address(address[0])).is_global and not ip.is_multicast
+                      and not ip.is_reserved and not ip.is_loopback and not ip.is_link_local]
+            if not public:
+                raise OSError("The source has no reachable public HTTPS address")
+        if proxy.hostname and proxy.port:
+            raw = socket.create_connection((proxy.hostname, proxy.port), timeout=self.timeout)
+            try:
+                auth = ""
+                if proxy.username:
+                    import base64
+
+                    token = f"{unquote(proxy.username)}:{unquote(proxy.password or '')}".encode()
+                    auth = "Proxy-Authorization: Basic " + base64.b64encode(token).decode() + "\r\n"
+                raw.sendall(f"CONNECT {self.host}:{self.port} HTTP/1.1\r\nHost: {self.host}:{self.port}\r\n{auth}\r\n".encode())
+                response = b""
+                while b"\r\n\r\n" not in response:
+                    chunk = raw.recv(4096)
+                    if not chunk:
+                        raise OSError("The proxy closed the source connection")
+                    response += chunk
+                if b" 200 " not in response.split(b"\r\n", 1)[0]:
+                    raise OSError("The proxy refused the source connection")
+                self.sock = self._context.wrap_socket(raw, server_hostname=self.host)
+                return
+            except OSError:
+                raw.close()
+                raise
         last_error = None
         for family, kind, proto, _, address in addresses:
             ip = ip_address(address[0])
@@ -73,7 +113,7 @@ def read_source(url):
         path = location.path or "/"
         if location.query:
             path += "?" + location.query
-        connection = PublicConnection(location.hostname, timeout=4, context=publisher_tls())
+        connection = PublicConnection(location.hostname, timeout=10, context=publisher_tls())
         try:
             connection.request("GET", path, headers={"Accept": "text/html, text/plain", "User-Agent": "Babu/1.0"})
             response = connection.getresponse()
