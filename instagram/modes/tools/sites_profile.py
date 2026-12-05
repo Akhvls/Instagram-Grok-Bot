@@ -51,8 +51,10 @@ def proxy_settings():
 
 def browser_args(profile_dir):
     args = [f"--user-data-dir={profile_dir}", "--no-first-run", "--no-default-browser-check", HIDE_CRASH_RESTORE_BUBBLE]
-    if proxy_settings():
+    proxy = proxy_settings()
+    if proxy:
         args.append("--disable-quic")
+        args.append(f"--proxy-server={proxy['server']}")
     if sys.platform == "linux" and os.geteuid() == 0:
         # Chromium refuses to start as root (as in Babu's Docker container) unless its sandbox is off.
         args.append("--no-sandbox")
@@ -63,7 +65,6 @@ def open_sites_browser(chromium, executable, profile_dir):
     kwargs = {}
     proxy = proxy_settings()
     if proxy:
-        kwargs["proxy"] = proxy
         kwargs["ignore_https_errors"] = True
     return chromium.launch_persistent_context(
         profile_dir, executable_path=executable, headless=False, no_viewport=True,
