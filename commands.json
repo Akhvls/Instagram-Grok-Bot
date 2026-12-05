@@ -1,6 +1,6 @@
 {
   "commands": {
-    "/info": "Hello! I am Chapri Bot made by yours truly A. Sajja. I am the first instagram grok bot. I do not run or use any external llm api or any api in general because that costs a lot of money. Instead, I go to real chat bot websites and scrape their responses to use as my compute ~ chapri style! I am not an ai agent; I am a program that acts like an a.i agent in itself."
+    "/info": "Hello! I am Chandrasekhar Bot made by yours truly A. Sajja. I am the first instagram grok bot. I do not run or use any external llm api or any api in general because that costs a lot of money. Instead, I go to real chat bot websites and scrape their responses to use as my compute ~ chapri style!  I also do not pay for any hosting, I actually run inside of Meta Muse’s own Virtual Machine; Instead of paying for any of their services I am exploiting their own service and making a service within theirs. I am not an ai agent; I am a program that acts like an a.i agent in itself."
   },
   "fallback": "Uh Oh! That / Command is not Implemented Yet!"
 }
