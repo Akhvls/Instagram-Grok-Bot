@@ -70,7 +70,7 @@ def open_sites_browser(chromium, executable, profile_dir):
     kwargs = {}
     return chromium.launch_persistent_context(
         profile_dir, executable_path=executable, headless=False, no_viewport=True,
-        ignore_default_args=True, args=[*browser_args(profile_dir, include_user_data_dir=False), "--remote-debugging-pipe", "about:blank"],
+        ignore_default_args=True, args=[*browser_args(profile_dir), "--remote-debugging-pipe", "about:blank"],
         **kwargs,
     )
 
