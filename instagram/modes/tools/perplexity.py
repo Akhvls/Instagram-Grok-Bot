@@ -75,7 +75,7 @@ READ_ANSWER = r"""(answers, {requestId, label, marker}) => {
     if (!answer || !answer.textContent.trim()) return null;
     const workflow = answer.closest('[data-workflow-final-text]');
     const finished = [...(workflow?.querySelectorAll('span') || [])].some(
-        span => !answer.contains(span) && span.textContent.trim() === 'Finished' && span.getClientRects().length
+        span => !answer.contains(span) && /^Finished\b/.test(span.textContent.trim()) && span.getClientRects().length
     );
     return {raw: answer.textContent, rendered: answer.innerText, finished};
 }"""
@@ -440,6 +440,8 @@ class Perplexity:
         marker = self.request_marker(request_id)
 
         deadline = monotonic() + 45
+        stable_raw = None
+        stable_since = None
         while monotonic() < deadline:
             deadline += self.wait_for_verification(page)
             if page.get_by_text(LIMIT).filter(visible=True).count():
@@ -464,5 +466,13 @@ class Perplexity:
                         return result
                     if answer["finished"]:
                         raise MalformedAnswer("Perplexity finished with malformed JSON")
+                    # The Finished label is not always detectable (media
+                    # answers render it differently); an unchanged answer
+                    # while nothing is generating is finished too.
+                    if answer["raw"] == stable_raw and monotonic() - stable_since >= 3:
+                        raise MalformedAnswer("Perplexity finished with malformed JSON")
+                    if answer["raw"] != stable_raw:
+                        stable_raw = answer["raw"]
+                        stable_since = monotonic()
             page.wait_for_timeout(350)
         raise ProviderUnavailable("Perplexity did not return a valid response in the saved session")
