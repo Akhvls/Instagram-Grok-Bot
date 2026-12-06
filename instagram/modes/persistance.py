@@ -32,6 +32,10 @@ class Persistance:
     name = "Persistance"
     interval_seconds = 25
 
+    def __init__(self):
+        self.source_failures = {}
+        self.source_retry_at = {}
+
     def run(self, page, profile_dir, *, username=None, account_id=None, previous_username=None, chromium=None):
         if not username or username in (".", ".."):
             print("Persistance needs to verify the signed-in Instagram username before replying.", flush=True)
@@ -82,6 +86,10 @@ class Persistance:
         for source, path in SOURCES:
             if page.is_closed():
                 return
+            # A rate-limited source (Instagram answers 429) stays skipped
+            # until its backoff expires; the other sources keep checking.
+            if monotonic() < self.source_retry_at.get(source, 0):
+                continue
             missing_ids = []
             try:
                 for mention in read_mentions(page, path, checked_chats, owner):
@@ -109,10 +117,22 @@ class Persistance:
                             missing_ids.append(mention)
                     else:
                         self.record(mention, owner, source, queue, unidentified)
+                self.source_failures[source] = 0
+                self.source_retry_at[source] = 0
             except (Error, ValueError) as error:
                 if page.is_closed():
                     return
-                print(f"{source} check incomplete. {str(error).splitlines()[0]}", flush=True)
+                failures = self.source_failures.get(source, 0) + 1
+                self.source_failures[source] = failures
+                backoff = min(120 * 2 ** (failures - 1), 900)
+                self.source_retry_at[source] = monotonic() + backoff
+                print(f"{source} check incomplete. {str(error).splitlines()[0]} Retrying in {backoff}s.", flush=True)
+                # A failed navigation can leave the tab on an error page and
+                # interrupt the next source's navigation; settle it first.
+                try:
+                    page.goto("about:blank", timeout=5000)
+                except Error:
+                    pass
             for mention in missing_ids:
                 try:
                     mention = resolve_comment(page, mention, owner, queue.memory.former_usernames_for(mention))
