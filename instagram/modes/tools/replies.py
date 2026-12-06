@@ -212,6 +212,29 @@ def read_caption(scope, sender, mention_tag):
     texts = {text for _, text in found}
     if len(texts) == 1:
         return found[0]
+
+    # A people-tag mention puts no @tag in the caption text. The notification
+    # already established the mention; verify the post by its author and its
+    # one caption instead of demanding the tag inside the caption.
+    candidates = scope.locator('span[dir="auto"], h1').filter(visible=True)
+    found = []
+    for candidate in candidates.all():
+        text = candidate.evaluate("""(caption) => {
+            const main = caption.closest('main, [role=main]');
+            if (!main) return '';
+            const boundary = main.querySelector('a[href*="/c/"]:has(time), a[href*="comment_id="]:has(time), textarea');
+            if (!boundary || !(caption.compareDocumentPosition(boundary) & Node.DOCUMENT_POSITION_FOLLOWING)) return '';
+            const author = [...main.querySelectorAll('a[href]')].find(a => /^\\/[A-Za-z0-9._]+\\/$/.test(a.getAttribute('href')));
+            if (!author || !(author.compareDocumentPosition(caption) & Node.DOCUMENT_POSITION_FOLLOWING)) return '';
+            return caption.innerText.trim();
+        }""")
+        # The caption block carries the author, age, and caption together;
+        # header and comment author labels are single short lines.
+        if text and "\n" in text and len(text) >= 20:
+            found.append((candidate, text))
+    texts = {text for _, text in found}
+    if len(texts) == 1:
+        return found[0]
     raise ReplyBlocked("The original caption or its author could not be verified")
 
 
